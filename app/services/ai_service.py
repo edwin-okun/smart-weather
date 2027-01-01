@@ -17,10 +17,12 @@ from langchain.agents.middleware import (
     ToolErrorMiddleware,
     dynamic_prompt,
 )
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_core.messages.ai import add_usage
 from langgraph.errors import GraphRecursionError
 
+from app.ai.langfuse_tracing import trace_run
 from app.ai.models import get_chat_model
 from app.ai.prompts import build_system_prompt
 from app.ai.tools import TOOL_REQUIRED_SCOPES, build_tools, run_config_for_client
@@ -218,6 +220,24 @@ async def ask_weather_assistant(
         )
         raise AIRateLimitError("AI assistant is busy, retry later")
 
+    with trace_run(
+        "answer-weather-question",
+        input=question,
+        user_id=client.client_id,
+        tags=["smart-weather"],
+        metadata={"ai_model": settings.ai_model, "scopes": " ".join(sorted(client.scopes))},
+    ) as run:
+        response = await _run_agent(question, client, slots, run.callbacks)
+        run.set_output(response.answer)
+        return response
+
+
+async def _run_agent(
+    question: str,
+    client: AuthenticatedClient,
+    slots: asyncio.Semaphore,
+    callbacks: list[BaseCallbackHandler],
+) -> AskResponse:
     started = time.perf_counter()
 
     try:
@@ -229,6 +249,7 @@ async def ask_weather_assistant(
                 config={
                     **run_config_for_client(client.id),
                     "recursion_limit": settings.ai_max_steps,
+                    "callbacks": callbacks,
                     "run_name": "ask_weather_assistant",
                     "tags": ["smart-weather"],
                     "metadata": {"client_id": client.client_id, "ai_model": settings.ai_model},

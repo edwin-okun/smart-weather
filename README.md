@@ -382,6 +382,13 @@ Settings are read from environment variables or `.env`. Copy `.env.example` to `
 | `LANGSMITH_ENDPOINT` | unset | Set for the EU region (`https://eu.api.smith.langchain.com`) or self-hosted |
 | `LANGSMITH_HIDE_INPUTS` | `false` | Redact questions in traces |
 | `LANGSMITH_HIDE_OUTPUTS` | `false` | Redact answers in traces |
+| `LANGFUSE_PUBLIC_KEY` | unset | Langfuse public key; tracing is on when both keys are set |
+| `LANGFUSE_SECRET_KEY` | unset | Langfuse secret key |
+| `LANGFUSE_BASE_URL` | `https://cloud.langfuse.com` | Langfuse region or self-hosted URL |
+| `LANGFUSE_TRACING_ENVIRONMENT` | `development` | Environment label on traces; set it per deployment |
+| `LANGFUSE_TRACING_ENABLED` | `true` | Set to `false` to turn Langfuse off while keeping the keys |
+| `LANGFUSE_HIDE_INPUTS` | `false` | Redact the input of every observation |
+| `LANGFUSE_HIDE_OUTPUTS` | `false` | Redact the output of every observation |
 
 Example local `.env`:
 
@@ -406,6 +413,28 @@ LANGSMITH_API_KEY=<your key>
 Traces include the user's question and the model's answer. Set
 `LANGSMITH_HIDE_INPUTS=true` and `LANGSMITH_HIDE_OUTPUTS=true` if that is
 sensitive. Pending traces are flushed on shutdown.
+
+### Langfuse tracing
+
+Langfuse works independently of LangSmith; either or both can be on. Create API
+keys in your Langfuse project settings and add to `.env`:
+
+```dotenv
+LANGFUSE_PUBLIC_KEY=<your public key>
+LANGFUSE_SECRET_KEY=<your secret key>
+LANGFUSE_BASE_URL=http://localhost:3000
+LANGFUSE_TRACING_ENVIRONMENT=development
+```
+
+Each `/ai/ask` run is one trace named `answer-weather-question`, with the question
+as input and the answer as output. Model calls (`generate-response`, with tokens
+and cost) and tool calls are nested below it. The user is the API client's
+`client_id`. Evaluators and dashboards filter on these names, so keep them stable.
+
+Traces include questions, answers and tool results. Set both
+`LANGFUSE_HIDE_INPUTS=true` and `LANGFUSE_HIDE_OUTPUTS=true` if that is sensitive:
+a later model call's input repeats earlier output, so one flag alone does not hide
+it. Error messages are not redacted.
 
 ## Database Migrations
 

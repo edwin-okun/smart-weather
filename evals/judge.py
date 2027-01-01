@@ -8,6 +8,7 @@ import json
 from datetime import date
 from typing import Any, Literal
 
+from langchain_core.callbacks import BaseCallbackHandler
 from langchain_core.language_models import BaseChatModel
 from pydantic import BaseModel, Field
 
@@ -83,11 +84,20 @@ def judge_messages(dataset: Dataset, case: Case, answer: str, tool_results: list
 
 
 async def judge_answer(
-    model: BaseChatModel, dataset: Dataset, case: Case, answer: str, tool_results: list[dict[str, Any]], today: date
+    model: BaseChatModel,
+    dataset: Dataset,
+    case: Case,
+    answer: str,
+    tool_results: list[dict[str, Any]],
+    today: date,
+    callbacks: list[BaseCallbackHandler] | None = None,
 ) -> tuple[Verdict, dict[str, int]]:
     """Return the verdict and the judge's token usage; raises on provider or parse failure."""
     structured = model.with_structured_output(Verdict, include_raw=True)
-    result = await structured.ainvoke(judge_messages(dataset, case, answer, tool_results, today))
+    result = await structured.ainvoke(
+        judge_messages(dataset, case, answer, tool_results, today),
+        config={"callbacks": callbacks or []},
+    )
     if result["parsed"] is None:
         raise ValueError(f"judge output did not parse: {result.get('parsing_error')}")
     verdict = result["parsed"]

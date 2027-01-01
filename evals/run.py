@@ -22,8 +22,10 @@ from unittest.mock import patch
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import AIMessage, ToolMessage
 from langchain_core.tracers.context import collect_runs
+from langfuse import propagate_attributes
 from langsmith.run_helpers import tracing_context
 
+from app.ai.langfuse_tracing import configure_langfuse, flush_langfuse, trace_run
 from app.ai.models import get_chat_model
 from app.ai.tracing import configure_tracing, flush_traces
 from app.config import settings
@@ -36,6 +38,8 @@ from evals.judge import judge_answer
 from evals.report import build_report, render_markdown, render_summary
 from evals.scoring import Check, RunResult, score_run
 
+# Langfuse environment for eval traces, so they stay out of the app's dashboards.
+LANGFUSE_ENVIRONMENT = "evals"
 RESULTS_DIR = Path(__file__).parent / "results"
 
 
@@ -105,7 +109,7 @@ async def run_case(
     result = RunResult(case_id=case.id, category=case.category, repeat=repeat, question=case.question)
     client = AuthenticatedClient(id=0, client_id=f"eval:{case.id}", name="eval", scopes=set(case.scopes))
     backend = CaseBackend(dataset, case, today)
-    # Tags and metadata reach LangSmith only when tracing is configured.
+    # Tags and metadata reach LangSmith and Langfuse only when they are configured.
     metadata = {"eval_run_id": run_id, "eval_case_id": case.id, "eval_category": case.category, "eval_repeat": repeat}
 
     while True:
@@ -114,6 +118,7 @@ async def run_case(
         try:
             with (
                 tracing_context(tags=["eval"], metadata=metadata),
+                propagate_attributes(tags=["eval"], metadata=metadata),
                 use_backend(backend),
                 collect_runs() as collector,
             ):
@@ -143,10 +148,20 @@ async def run_case(
 
     if judge is not None:
         try:
-            with tracing_context(tags=["eval", "eval-judge"], metadata={"eval_run_id": run_id, "eval_case_id": case.id}):
+            with (
+                tracing_context(tags=["eval", "eval-judge"], metadata={"eval_run_id": run_id, "eval_case_id": case.id}),
+                trace_run(
+                    "judge-answer",
+                    input={"question": case.question, "answer": response.answer},
+                    as_type="evaluator",
+                    tags=["eval", "eval-judge"],
+                    metadata=metadata,
+                ) as run,
+            ):
                 verdict, result.judge_usage = await judge_answer(
-                    judge, dataset, case, response.answer, result.tool_results, today
+                    judge, dataset, case, response.answer, result.tool_results, today, run.callbacks
                 )
+                run.set_output(verdict.model_dump())
         except Exception as exc:  # a judge failure must not crash the whole eval
             message = f"{type(exc).__name__}: {exc}"[:300]
             result.judge = {"error": message}
@@ -203,6 +218,8 @@ async def main_async(args: argparse.Namespace) -> int:
     if concurrency < args.concurrency:
         print(f"--concurrency capped at AI_MAX_CONCURRENCY={concurrency}", file=sys.stderr)
     tracing = configure_tracing()
+    with patch.object(settings, "langfuse_tracing_environment", LANGFUSE_ENVIRONMENT):
+        langfuse = configure_langfuse()
     started_at = datetime.now(UTC)
     run_id = uuid.uuid4().hex[:12]
     today = date.today()
@@ -233,6 +250,7 @@ async def main_async(args: argparse.Namespace) -> int:
         "started_at": started_at.isoformat(timespec="seconds"),
         "duration_s": round((datetime.now(UTC) - started_at).total_seconds(), 1),
         "langsmith": tracing,
+        "langfuse": langfuse,
     }
     report = build_report(meta, runs)
     out = args.out or _default_out(model_name, started_at)
@@ -244,6 +262,8 @@ async def main_async(args: argparse.Namespace) -> int:
     print(f"Report: {out} (+ {out.with_suffix('.md').name})")
     if tracing:
         await asyncio.to_thread(flush_traces)
+    if langfuse:
+        await asyncio.to_thread(flush_langfuse)
 
     if args.fail_under is not None:
         problems = gate_failures(report["summary"], args.fail_under, args.max_errors)

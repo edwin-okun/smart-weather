@@ -7,6 +7,7 @@ from fastapi_mcp import FastApiMCP
 from fastapi_mcp.types import AuthConfig
 
 from app.clients import weather_client
+from app.ai.langfuse_tracing import configure_langfuse, flush_langfuse
 from app.ai.tracing import configure_tracing, flush_traces
 from app.config import settings
 from app.db import close_db, init_db
@@ -19,12 +20,15 @@ logging.basicConfig(level=logging.INFO)
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     tracing = configure_tracing()
+    langfuse = configure_langfuse()
     await init_db()
     try:
         yield
     finally:
         if tracing:
             await asyncio.to_thread(flush_traces)
+        if langfuse:
+            await asyncio.to_thread(flush_langfuse)
         await weather_client.aclose()
         await close_db()
 
