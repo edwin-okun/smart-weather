@@ -205,6 +205,17 @@ def _default_out(model: str, started: datetime) -> Path:
 
 
 async def main_async(args: argparse.Namespace) -> int:
+    with patch.object(settings, "langfuse_tracing_environment", LANGFUSE_ENVIRONMENT):
+        langfuse = configure_langfuse()
+    try:
+        return await _evaluate(args, langfuse=langfuse)
+    finally:
+        # However the run ends: this is what bounds Langfuse's exit time.
+        if langfuse:
+            await asyncio.to_thread(shutdown_langfuse)
+
+
+async def _evaluate(args: argparse.Namespace, *, langfuse: bool) -> int:
     dataset = load_dataset()
     cases = select_cases(dataset.cases, args.cases, args.limit)
     if not cases:
@@ -218,8 +229,6 @@ async def main_async(args: argparse.Namespace) -> int:
     if concurrency < args.concurrency:
         print(f"--concurrency capped at AI_MAX_CONCURRENCY={concurrency}", file=sys.stderr)
     tracing = configure_tracing()
-    with patch.object(settings, "langfuse_tracing_environment", LANGFUSE_ENVIRONMENT):
-        langfuse = configure_langfuse()
     started_at = datetime.now(UTC)
     run_id = uuid.uuid4().hex[:12]
     today = date.today()
@@ -262,8 +271,6 @@ async def main_async(args: argparse.Namespace) -> int:
     print(f"Report: {out} (+ {out.with_suffix('.md').name})")
     if tracing:
         await asyncio.to_thread(flush_traces)
-    if langfuse:
-        await asyncio.to_thread(shutdown_langfuse)
 
     if args.fail_under is not None:
         problems = gate_failures(report["summary"], args.fail_under, args.max_errors)

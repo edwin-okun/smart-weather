@@ -23,6 +23,17 @@ from tests.test_ai_service import FailingModel, _client, _model
 INPUT = "langfuse.observation.input"
 OUTPUT = "langfuse.observation.output"
 
+HANG_PRELUDE = """
+import time
+from functools import partial
+from app.ai import langfuse_tracing as lt
+shutdown = partial(lt.shutdown_langfuse, timeout=0.5)
+def emit():
+    with lt.trace_run("x", input="q") as run:
+        run.set_output("a")
+    print(time.time(), flush=True)
+"""
+
 
 def _patch_settings(**overrides):
     values = {
@@ -58,30 +69,56 @@ class ConfigureLangfuseTests(unittest.TestCase):
                 self.assertFalse(langfuse_tracing.configure_langfuse())
                 sdk.assert_not_called()
 
-    def test_process_exit_is_bounded_when_langfuse_hangs(self) -> None:
-        # A subprocess, because the SDK's exit hooks count towards the limit too.
-        script = (
-            "import time\n"
-            "from app.ai import langfuse_tracing as lt\n"
-            "assert lt.configure_langfuse()\n"
-            "with lt.trace_run('x', input='q') as run: run.set_output('a')\n"
-            "print(time.time(), flush=True)\n"
-            "lt.shutdown_langfuse(timeout=0.5)\n"
-        )
+    def _assert_exit_is_bounded(self, script: str, *, returncode: int) -> None:
+        """Run `script`, which prints the time once it has queued a trace, against a
+        Langfuse that never answers. A subprocess, because the SDK's exit hooks count
+        towards the limit too."""
         with socket.create_server(("127.0.0.1", 0)) as server:  # accepts, never answers
             env = {
                 **os.environ,
+                "LANGSMITH_TRACING": "false",
                 "LANGFUSE_TRACING_ENABLED": "true",
                 "LANGFUSE_PUBLIC_KEY": "pk-lf-test",
                 "LANGFUSE_SECRET_KEY": "sk-lf-test",
                 "LANGFUSE_BASE_URL": f"http://127.0.0.1:{server.getsockname()[1]}",
             }
             result = subprocess.run(
-                [sys.executable, "-c", script], env=env, capture_output=True, text=True, timeout=60, check=True
+                [sys.executable, "-c", HANG_PRELUDE + script], env=env, capture_output=True, text=True, timeout=60
             )
             exited = time.time()
+        self.assertEqual(result.returncode, returncode, result.stderr)
+        self.assertLess(exited - float(result.stdout.split()[-1]), 3)
         self.assertIn("did not finish", result.stderr)
-        self.assertLess(exited - float(result.stdout), 3)
+
+    def test_exit_is_bounded_when_langfuse_hangs(self) -> None:
+        self._assert_exit_is_bounded("assert lt.configure_langfuse()\nemit()\nshutdown()\n", returncode=0)
+
+    def test_exit_is_bounded_when_an_eval_run_fails(self) -> None:
+        script = """
+from evals import run
+run.shutdown_langfuse = shutdown
+async def run_all(*args, **kwargs):
+    emit()
+    raise RuntimeError("eval crashed")
+run.run_all = run_all
+run.get_chat_model = lambda *args: None
+run.main(["--limit", "1", "--no-judge", "-v"])
+"""
+        self._assert_exit_is_bounded(script, returncode=1)
+
+    def test_exit_is_bounded_when_app_startup_fails(self) -> None:
+        script = """
+from fastapi.testclient import TestClient
+from app import main
+main.shutdown_langfuse = shutdown
+async def init_db():
+    emit()
+    raise RuntimeError("startup failed")
+main.init_db = init_db
+with TestClient(main.app):
+    pass
+"""
+        self._assert_exit_is_bounded(script, returncode=1)
 
 
 class TraceAskTests(unittest.IsolatedAsyncioTestCase):
