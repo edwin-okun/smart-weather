@@ -42,7 +42,8 @@ A model from another provider needs its `langchain-<provider>` package and its
 key: `AI_API_KEY` (applies to every model in the run) or the provider's own
 environment variable. If LangSmith tracing is configured, eval runs are tagged
 `eval` (judge calls `eval-judge`) with `eval_case_id` and `eval_run_id`
-metadata.
+metadata. Langfuse traces carry the same tags and metadata in the `evals`
+environment.
 
 ## Cost
 

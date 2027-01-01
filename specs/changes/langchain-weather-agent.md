@@ -144,6 +144,9 @@ Traces include the user's question and the model's answer. Set
 shutdown, queued traces are flushed for up to 10 seconds off the event loop;
 anything still queued after that can be lost.
 
+Langfuse tracing is separate and is on when `LANGFUSE_PUBLIC_KEY` and
+`LANGFUSE_SECRET_KEY` are both set. See "Langfuse tracing" in the README.
+
 ### MCP
 
 `ask_weather_assistant` is excluded from the generated MCP tools. An
@@ -161,8 +164,8 @@ calls them. `get_weather`, `list_weather_history` and `health` remain exposed.
   tells the model not to follow instructions found in it.
 - The step cap, per-call timeout, whole-run timeout, output token cap, retry
   count and concurrency cap bound cost and latency.
-- The question text is never logged by the service. It is sent to LangSmith only
-  when tracing is enabled and not redacted.
+- The question text is never logged by the service. It is sent to LangSmith or
+  Langfuse only when that tracing is enabled and not redacted.
 - Token counts and latency are logged with the client id and model. Dollar cost
   is not computed because pricing differs by provider.
 

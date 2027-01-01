@@ -21,6 +21,9 @@ def get_chat_model(model: str | None = None) -> BaseChatModel:
 @lru_cache
 def _build_chat_model(model: str) -> BaseChatModel:
     kwargs: dict = {
+        # The name of model calls in traces; the default is the provider's class
+        # name, which would break trace filters whenever the provider changes.
+        "name": "generate-response",
         "temperature": settings.ai_temperature,
         "max_tokens": settings.ai_max_output_tokens,
         "timeout": settings.ai_timeout,

@@ -65,6 +65,18 @@ class Settings(BaseSettings):
     langsmith_hide_inputs: bool = False
     langsmith_hide_outputs: bool = False
 
+    # Langfuse tracing: on when both keys are set, unless langfuse_tracing_enabled
+    # is false. Independent of LangSmith; both can be on. The environment keeps
+    # local and eval traces out of production dashboards. Traces contain user
+    # questions and model/tool output; set the hide_* flags to redact them.
+    langfuse_tracing_enabled: bool = True
+    langfuse_public_key: str | None = None
+    langfuse_secret_key: str | None = None
+    langfuse_base_url: str = "https://cloud.langfuse.com"
+    langfuse_tracing_environment: str = "development"
+    langfuse_hide_inputs: bool = False
+    langfuse_hide_outputs: bool = False
+
     @field_validator("dynamic_registration_allowed_scopes")
     @classmethod
     def _known_scopes_only(cls, scopes: list[str]) -> list[str]:
