@@ -25,7 +25,7 @@ from langchain_core.tracers.context import collect_runs
 from langfuse import propagate_attributes
 from langsmith.run_helpers import tracing_context
 
-from app.ai.langfuse_tracing import configure_langfuse, flush_langfuse, trace_run
+from app.ai.langfuse_tracing import configure_langfuse, shutdown_langfuse, trace_run
 from app.ai.models import get_chat_model
 from app.ai.tracing import configure_tracing, flush_traces
 from app.config import settings
@@ -263,7 +263,7 @@ async def main_async(args: argparse.Namespace) -> int:
     if tracing:
         await asyncio.to_thread(flush_traces)
     if langfuse:
-        await asyncio.to_thread(flush_langfuse)
+        await asyncio.to_thread(shutdown_langfuse)
 
     if args.fail_under is not None:
         problems = gate_failures(report["summary"], args.fail_under, args.max_errors)

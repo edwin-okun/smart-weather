@@ -434,7 +434,9 @@ and cost) and tool calls are nested below it. The user is the API client's
 Traces include questions, answers and tool results. Set both
 `LANGFUSE_HIDE_INPUTS=true` and `LANGFUSE_HIDE_OUTPUTS=true` if that is sensitive:
 a later model call's input repeats earlier output, so one flag alone does not hide
-it. Error messages are not redacted.
+it. Errors are always recorded as a type and HTTP status only; the full message is
+in the service's logs. Media uploads are turned off. On shutdown, queued traces are
+sent for up to 10 seconds.
 
 ## Database Migrations
 
